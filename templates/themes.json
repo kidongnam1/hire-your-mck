@@ -134,6 +134,24 @@
         "body": "Arial"
       },
       "note": "Microsoft 365 only"
+    },
+    "pretendard": {
+      "label": "Pretendard (Korean)",
+      "title": "Pretendard",
+      "body": "Pretendard",
+      "ea": "Pretendard",
+      "fallback": {
+        "title": "Malgun Gothic",
+        "body": "Malgun Gothic"
+      },
+      "note": "Korean decks. Free font (OFL); a PC without it shows Malgun Gothic or its own default instead"
+    },
+    "malgun": {
+      "label": "Malgun Gothic (Korean)",
+      "title": "Malgun Gothic",
+      "body": "Malgun Gothic",
+      "ea": "Malgun Gothic",
+      "note": "Korean decks. Installed on every Windows PC; a Mac substitutes Apple SD Gothic Neo"
     }
   }
 }

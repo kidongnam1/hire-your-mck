@@ -74,6 +74,13 @@ SKIP_KEYS = {"id", "kind", "chart_type", "style", "status", "role", "archetype",
              "focus_quadrant", "rationale", "data_requirements", "sticker", "shape", "prefix", "rating", "x", "y", "size"}
 
 
+def _tlen(text):
+    """Length of a text in Latin-letter widths: a Hangul syllable, kana or CJK ideograph is about two letters wide,
+    so the density targets (A-12), measured on English decks, hold for Korean decks too."""
+    return len(text) + sum(1 for ch in text if 0x1100 <= ord(ch) <= 0x11FF or 0x2E80 <= ord(ch) <= 0x9FFF
+                           or 0xAC00 <= ord(ch) <= 0xD7A3 or 0xF900 <= ord(ch) <= 0xFAFF or 0xFF00 <= ord(ch) <= 0xFFEF)
+
+
 def slide_chars(slide):
     """Approximate characters a reader sees on the slide (A-12). Each shown value counts 5."""
     total = 0
@@ -84,7 +91,7 @@ def slide_chars(slide):
                 total += 5
             return
         if isinstance(o, str):
-            total += len(o)
+            total += _tlen(o)
         elif isinstance(o, dict):
             if o.get("placeholder") is True:
                 total += 1
@@ -397,7 +404,7 @@ for s in spec["slides"]:
             out("A-12", "warn", "a lone chart with a one-line conclusion reads as unfinished; add a takeaway sidebar (bullets, rows) or use panels", sid)
         sb = lay.get("sidebar") or {}
         if lay.get("variant") == "takeaway_sidebar":
-            sb_chars = sum(len(x) for x in [sb.get("header", ""), sb.get("caption", "")] + sb.get("bullets", []) + [r["header"] + r["detail"] for r in sb.get("reasons", [])])
+            sb_chars = sum(_tlen(x) for x in [sb.get("header", ""), sb.get("caption", "")] + sb.get("bullets", []) + [r["header"] + r["detail"] for r in sb.get("reasons", [])])
             if sb_chars < 160 and not sb.get("rows"):
                 out("A-12", "warn", f"takeaway sidebar has ~{sb_chars} chars and no rows; it will look empty below the first line", sid)
         if s.get("callout") and body.get("kind") == "table":

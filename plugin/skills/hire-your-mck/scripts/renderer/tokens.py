@@ -87,6 +87,7 @@ def resolve(theme=None, font_pair=None):
         "font_pair": pair_key,
         "font_title": pair["title"],
         "font_body": pair["body"],
+        "font_ea": pair.get("ea"),
         "bar_radius": t.get("bar_corner_radius_pt", 0),
         "dark_sidebar": t["sidebar_text"].upper() == "#FFFFFF",
     })

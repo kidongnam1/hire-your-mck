@@ -5,6 +5,7 @@ is a placeholder drawn as a dashed "?" (D5). Charts are native PowerPoint charts
 so the data stays editable (D3).
 """
 import copy
+import json
 import math
 import re
 
@@ -19,6 +20,7 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 
 from . import measure
 from pptx.oxml.ns import qn
+from pptx.text.text import _Paragraph
 from pptx.util import Emu, Inches, Pt
 
 from . import tokens
@@ -26,6 +28,26 @@ from . import tokens
 G = tokens.GRID
 S = tokens.SIZES
 STICKER = "ILLUSTRATIVE — DATA NEEDED"
+
+# Labels the renderer writes itself (page titles, table heads, the source line). A deck whose meta.language is
+# ko-KR gets them in Korean; everything else on a slide comes from the spec and is already in the deck's language.
+LANG = {"code": "en-US"}  # set per deck in render()
+_KO = {
+    "ILLUSTRATIVE — DATA NEEDED": "예시 — 데이터 필요", "Data needed: ": "필요한 데이터: ", "Exhibit: ": "도표: ",
+    "Source": "출처", "Sources": "출처", "Source: to be confirmed": "출처: 확인 필요", "team analysis": "작성자 분석",
+    "Lower confidence (secondary source, not re-checked, or sources differ): ": "신뢰도 낮음 (2차 출처, 재확인 전이거나 출처 간 차이): ",
+    "Executive summary": "핵심 요약", "Next steps": "다음 단계", "Key takeaways": "핵심 시사점",
+    "Key takeaways and next steps": "핵심 시사점과 다음 단계", "Action": "할 일", "Owner": "담당", "Timing": "시기",
+    "Contents": "목차", "Appendix": "부록", "Key questions": "핵심 질문", "Verdict": "판단", "Assumptions": "가정",
+    "Total": "합계", "Impact": "효과", "Situation": "상황", "Approach": "접근", "From": "현재", "To": "목표",
+    "No data": "자료 없음", "Driver": "변수", "Value": "값", "Basis": "근거", "Range": "범위",
+    "Weaker": "약함", "Stronger": "강함", "Lower": "낮음", "Higher": "높음", "New unit or role": "신설 조직·역할", "Changed": "변경", "x": "배",
+}
+
+
+def L(text):
+    """The renderer's own label in the deck's language."""
+    return _KO.get(text, text) if LANG["code"].lower().startswith("ko") else text
 READ_MIN = 12  # pt: body text below this reads as too small (holdout review, 2026-11-23)
 LABEL_MIN = 10  # pt: the same for captions and labels (text that starts below body size)
 
@@ -213,7 +235,7 @@ def fmt(value, unit=None, value_format=None, signed=False):
             return f"{sign}{value * 100:.{decimals}f}%".replace("-", "−")
         out = f"{value:,.{decimals}f}"
         if unit == "x":
-            out = _num(value) + "x"
+            out = _num(value) + L("x")
         elif unit and unit.startswith("$"):
             out = "$" + out + unit[1:]
         elif '"$"' in f:
@@ -222,7 +244,7 @@ def fmt(value, unit=None, value_format=None, signed=False):
     if unit == "%":
         out = _num(value * 100) + "%"
     elif unit == "x":
-        out = _num(value) + "x"
+        out = _num(value) + L("x")
     elif unit and unit.startswith("$"):
         out = "$" + _num(value) + unit[1:]
     elif unit == "pp":
@@ -410,13 +432,13 @@ def chrome(c, spec, slide, page_no, footnotes=None):
         w = 2.5
         shp = c.rect(G["slide_w"] - m - w, G["tracker_top"] - 0.04, w, 0.29, fill=t["caution_bg"],
                      line=t["caution"], radius=0.05)
-        c.label_in(shp, slide.get("sticker") or STICKER, size=9, color=t["caution_ink"], bold=True)
+        c.label_in(shp, slide.get("sticker") or L(STICKER), size=9, color=t["caution_ink"], bold=True)
     y = G["source_top"]
     notes = list(footnotes or []) + list(slide.get("footnotes", []))
     low = spec.low_confidence(slide) if slide.get("role") in ("content", "backup") else []
     if low:
         txt = "; ".join(low)
-        notes.append("Lower confidence (secondary source, not re-checked, or sources differ): " + (txt if len(txt) < 110 else txt[:107] + "…"))
+        notes.append(L("Lower confidence (secondary source, not re-checked, or sources differ): ") + (txt if len(txt) < 110 else txt[:107] + "…"))
     if notes:
         lines = [f"{i + 1}  {n}" for i, n in enumerate(notes)]
         n_lines = sum(max(1, _lines(ln, G["title_w"], S["source"])) for ln in lines)
@@ -464,11 +486,11 @@ def source_line(spec, slide):
         if nm and nm not in names:
             names.append(nm)
     if derived:
-        names.append("team analysis")
+        names.append(L("team analysis"))
     if not names:
         needs = has_placeholder(slide.get("body")) or slide.get("status") in ("ghost", "drafted")
-        return "Source: to be confirmed" if needs else ""
-    label = "Sources" if len(names) > 1 else "Source"
+        return L("Source: to be confirmed") if needs else ""
+    label = L("Sources" if len(names) > 1 else "Source")
     return f"{label}: " + "; ".join(names)
 
 
@@ -595,7 +617,7 @@ def sidebar(c, spec, slide, x=None, w=None):
             paras = [[(r["detail"], {"color": ink})]]
             if pt and not known:
                 need = pt.get("label") or "a number to back this up"
-                paras.append([("Data needed: ", {"bold": True, "color": t["caution_ink"], "size": S["label"]}),
+                paras.append([(L("Data needed: "), {"bold": True, "color": t["caution_ink"], "size": S["label"]}),
                               (need, {"color": t["caution_ink"], "size": S["label"]})])
             dsize = fit_size([r["detail"]] + ([pt.get("label") or ""] if pt and not known else []), w - 2 * pad - 0.5, step - 0.5,
                              S["body"], min_size=11, indent=0, line_spacing=1.1)
@@ -1771,7 +1793,7 @@ def table(c, spec, body, box, slide=None):
     # verdict lives inside the table as its last column (B-02 reading order, matches public decks)
     verdict = (co_row is not None or any(r.get("note") for r in rows)) and not last_text
     if verdict:
-        cols.append(body.get("verdict_header") or "Verdict")
+        cols.append(body.get("verdict_header") or L("Verdict"))
     heat = body["table_type"] == "heatmap"
     legend_h = 0.34 if (harvey_type or heat or body.get("legend")) else 0
     # heatmap: each column shaded by rank among the compared rows (benchmark rows stay plain); darker = higher,
@@ -1984,7 +2006,7 @@ def table(c, spec, body, box, slide=None):
         if not shade:  # nothing is shaded yet (ghost or drafted): a legend would describe nothing
             return gf
         low_good = bool(body.get("low_is_better"))
-        lo_lab, hi_lab = ("Weaker", "Stronger") if low_good else ("Lower", "Higher")
+        lo_lab, hi_lab = (L("Weaker"), L("Stronger")) if low_good else (L("Lower"), L("Higher"))
         c.text(x, ly, 0.75, 0.24, lo_lab, size=S["small"], color=t["muted"])
         lx = x + 0.72
         for q_ in range(5):
@@ -2187,7 +2209,7 @@ def ghost(c, spec, slide, box):
         c.text(x, y + (h - cap_h) / 2 - 0.2, w, 0.4, slide.get("archetype", ""), size=S["header"], color=t["placeholder"], align="c")
     exhibit = next((r.get("recommended_exhibit") for r in reqs if r.get("recommended_exhibit")), None)
     if exhibit:
-        c.text(x, y + h - cap_h + 0.12, w, 0.3, [[("Exhibit: ", {"bold": True, "color": t["muted"]}), (exhibit, {"color": t["muted"]})]], size=S["label"])
+        c.text(x, y + h - cap_h + 0.12, w, 0.3, [[(L("Exhibit: "), {"bold": True, "color": t["muted"]}), (exhibit, {"color": t["muted"]})]], size=S["label"])
     # sidebar: takeaway to prove + data needed
     m = G["margin"]
     sw = G["sidebar_w"]
@@ -2442,10 +2464,10 @@ def org_chart(c, spec, slide, body, box):
         ly = y
         lx = x
         c.rect(lx, ly + 0.03, 0.16, 0.16, fill=t["primary"])
-        c.text(lx + 0.24, ly, 1.6, 0.22, "New unit or role", size=S["small"], color=t["text"])
+        c.text(lx + 0.24, ly, 1.6, 0.22, L("New unit or role"), size=S["small"], color=t["text"])
         if any(n.get("status") == "changed" for n in body["nodes"]):
             c.rect(lx, ly + 0.29, 0.16, 0.16, fill=tint(t["highlight"]), line=t["primary"])
-            c.text(lx + 0.24, ly + 0.26, 1.6, 0.22, "Changed", size=S["small"], color=t["text"])
+            c.text(lx + 0.24, ly + 0.26, 1.6, 0.22, L("Changed"), size=S["small"], color=t["text"])
     if roles:  # "Key roles" callouts stacked in a right-hand column (r2-115 keeps them outside the boxes)
         rx = x + w - role_w
         rw = role_w
@@ -2563,7 +2585,7 @@ def initiative(c, spec, slide, body, box):
         _bullets(c, cs.get("bullets", []), cx_, y + 0.86, cw_, h - 1.0 - ib - 0.2, size=dfs, fixed=True)
         if cs.get("impact"):
             iy = y + h - ib - 0.2
-            c.text(cx_, iy - 0.02, 2, 0.26, "Impact", size=S["label"] + 1, bold=True, color=t["title"])
+            c.text(cx_, iy - 0.02, 2, 0.26, L("Impact"), size=S["label"] + 1, bold=True, color=t["title"])
             iw = min(cw_, 6.2)
             c.rect(cx_, iy + 0.28, iw, ib - 0.3, fill=t["primary"])
             c.text(cx_ + 0.25, iy + 0.28, 1.9, ib - 0.3, dp_fmt(spec, cs["impact"]["point"]), size=S["header"] + 17, bold=True,
@@ -2797,7 +2819,7 @@ def map_body(c, spec, slide, body, box):
                size=S["small"] - 1, color=t["muted"], align="c")
     # legend: small swatches stacked, in the empty sea (bottom right for the US, bottom left for the world)
     if no_data:
-        legend.append((MAP_LAND, "No data"))
+        legend.append((MAP_LAND, L("No data")))
     if legend:
         lh_ = 0.25
         n_ = len(legend) + (1 if body.get("legend_title") else 0)
@@ -3192,7 +3214,7 @@ def problem_statement(c, spec, slide, page_no):
     m = G["margin"]
     W = G["slide_w"] - 2 * m
     pr = spec.raw.get("problem") or {}
-    title = (slide.get("lead_message") or {}).get("text") or "Key questions"
+    title = (slide.get("lead_message") or {}).get("text") or L("Key questions")
     c.text(m, G["title_top"], G["title_w"], G["title_h"], title, size=S["title"], bold=True, font=t["font_title"], color=t["title"])
     y = G["content_top"] - 0.1
     q = pr.get("statement", "")
@@ -3241,7 +3263,7 @@ def exec_summary(c, spec, slide, page_no, pages=None):
     t = c.t
     m = G["margin"]
     W = G["slide_w"] - 2 * m
-    c.text(m, G["title_top"], G["title_w"], G["title_h"], "Executive summary", size=S["title"], bold=True, font=t["font_title"], color=t["title"])
+    c.text(m, G["title_top"], G["title_w"], G["title_h"], L("Executive summary"), size=S["title"], bold=True, font=t["font_title"], color=t["title"])
     y = 108 / 96
     gt = spec.raw.get("storyline", {}).get("governing_thought")
     if gt:
@@ -3299,12 +3321,12 @@ def end_page(c, spec, slide, page_no):
     story = spec.raw.get("storyline", {})
     steps = story.get("next_steps", [])
     takeaways = story.get("key_takeaways", [])
-    title = "Key takeaways and next steps" if takeaways and steps else ("Key takeaways" if takeaways else "Next steps")
+    title = L("Key takeaways and next steps" if takeaways and steps else ("Key takeaways" if takeaways else "Next steps"))
     c.text(m, G["title_top"], G["title_w"], G["title_h"], title, size=S["title"], bold=True, font=t["font_title"], color=t["title"])
     y0 = G["content_top"] - 0.25
     lw = W * 0.45 if takeaways and steps else (W if takeaways else 0)
     if takeaways:
-        c.text(m, y0, lw, 0.3, "Key takeaways", size=S["header"] + 1, bold=True, color=t["title"])
+        c.text(m, y0, lw, 0.3, L("Key takeaways"), size=S["header"] + 1, bold=True, color=t["title"])
         c.line(m, y0 + 0.38, m + lw, y0 + 0.38, color=t["primary"], weight=1.5)
         _bullets(c, takeaways, m, y0 + 0.55, lw, G["content_bottom"] - y0 - 0.55,
                  size=fit_size(takeaways, lw, G["content_bottom"] - y0 - 0.55, S["body"] + 2, line_spacing=1.15))
@@ -3316,7 +3338,7 @@ def end_page(c, spec, slide, page_no):
         heads = ["Action", "Owner", "Timing"]
         hx = px
         for hd, cw in zip(heads, cols):
-            c.text(hx + (0.6 if hd == "Action" else 0), y0, cw, 0.3, hd, size=S["header"], bold=True, color=t["muted"])
+            c.text(hx + (0.6 if hd == "Action" else 0), y0, cw, 0.3, L(hd), size=S["header"], bold=True, color=t["muted"])
             hx += cw
         c.line(px, y0 + 0.38, px + pw, y0 + 0.38, color=t["primary"], weight=1.5)
         top = y0 + 0.5
@@ -3401,7 +3423,7 @@ def agenda_tracker(c, spec, slide, page_no, pages=None):
     t = c.t
     m = G["margin"]
     W = G["slide_w"] - 2 * m
-    title = (slide.get("lead_message") or {}).get("text") or "Contents"
+    title = (slide.get("lead_message") or {}).get("text") or L("Contents")
     c.text(m, G["title_top"], G["title_w"], G["title_h"], title, size=S["title"], bold=True, font=t["font_title"], color=t["title"])
     cur = slide.get("section_id")
     first = _section_pages(spec, pages or {})
@@ -3446,7 +3468,7 @@ def agenda_tracker(c, spec, slide, page_no, pages=None):
     if app:  # dc3, cap23: the appendix is the last item of the contents
         dim = cur is not None
         c.text(m + 0.25, yy, nw - 0.25, rh, "A", size=30, bold=True, font=t["font_title"], anchor="m", color=t["gray_mid"] if dim else t["primary"])
-        c.text(m + nw, yy, tw, rh, "Appendix", size=S["header"] + 7, bold=True, font=t["font_title"], anchor="m",
+        c.text(m + nw, yy, tw, rh, L("Appendix"), size=S["header"] + 7, bold=True, font=t["font_title"], anchor="m",
                color=t["placeholder"] if dim else t["title"])
         if pages and app["id"] in pages:
             c.text(m + W - pgw, yy, pgw - 0.15, rh, f"p. {pages[app['id']]}", size=S["label"] + 1, anchor="m", align="r",
@@ -3461,14 +3483,14 @@ def appendix_divider(c, spec, slide, page_no, pages=None):
     m = G["margin"]
     pw = 4.4
     c.rect(0, 0, pw, G["slide_h"], fill=t["primary"])
-    c.text(m, 1.3, pw - 2 * m, 1.0, "Appendix", size=44, bold=True, font=t["font_title"], color=t["white"], anchor="t")
+    c.text(m, 1.3, pw - 2 * m, 1.0, L("Appendix"), size=44, bold=True, font=t["font_title"], color=t["white"], anchor="t")
     c.rect(m, 2.45, 0.9, 0.05, fill=t["highlight"])
     tx = pw + 0.8
     tw = G["slide_w"] - tx - m
     back = [s for s in spec.raw["slides"] if s["role"] == "backup"]
     top = 1.0
     rh = min(0.55, (G["slide_h"] - 1.6 - top) / max(1, len(back)))
-    c.text(tx, top - 0.45, tw, 0.35, "Contents", size=S["header"], bold=True, color=t["title"])
+    c.text(tx, top - 0.45, tw, 0.35, L("Contents"), size=S["header"], bold=True, color=t["title"])
     for i, s in enumerate(back):
         yy = top + i * rh
         c.text(tx, yy, tw - 0.9, rh, (s.get("lead_message") or {}).get("text", ""), size=S["body"], color=t["text"], anchor="m", line_spacing=1.0)
@@ -3772,8 +3794,8 @@ def process(c, spec, slide, body, box):
         # each step = one dimension: header, detail[0] = from, detail[1] = to
         lw = w * 0.24
         cw = (w - lw - 0.5) / 2
-        c.text(x + lw, y, cw, 0.35, "From", size=S["header"] + 1, bold=True, color=t["muted"])
-        c.text(x + lw + cw + 0.5, y, cw, 0.35, "To", size=S["header"] + 1, bold=True, color=t["highlight"])
+        c.text(x + lw, y, cw, 0.35, L("From"), size=S["header"] + 1, bold=True, color=t["muted"])
+        c.text(x + lw + cw + 0.5, y, cw, 0.35, L("To"), size=S["header"] + 1, bold=True, color=t["highlight"])
         c.line(x, y + 0.42, x + w, y + 0.42, color=t["primary"], weight=1.5)
         rh = (h - 0.5) / n
         for i, s_ in enumerate(steps):
@@ -4047,7 +4069,7 @@ def levers(c, spec, slide, body, box):
     if total:
         ry = y + len(items) * rh
         c.line(x, ry, x + w, ry, color=t["primary"], weight=1.5)
-        c.text(x + 0.62, ry, tw, rh, "Total", size=S["body"] + 1, bold=True, color=t["title"], anchor="m")
+        c.text(x + 0.62, ry, tw, rh, L("Total"), size=S["body"] + 1, bold=True, color=t["title"], anchor="m")
         tv = spec.value(total)
         c.text(x + w - 1.6, ry, 1.6, rh, dp_fmt(spec, total), size=S["header"] + 8, bold=True, font=t["font_title"],
                color=t["placeholder"] if tv is None else t["highlight"], anchor="m", align="r")
@@ -4066,7 +4088,7 @@ def case(c, spec, slide, body, box):
     gap = 0.35
     iw = w * 0.32
     cw = (w - iw - 2 * gap) / 2
-    labels = (body.get("situation_header") or "Situation", body.get("approach_header") or "Approach")
+    labels = (body.get("situation_header") or L("Situation"), body.get("approach_header") or L("Approach"))
     # both headers get the height of the taller one, so the rules under them line up
     lh_ = max(_est_h(lab, cw, S["header"] + 1, 1.0, bold=True) for lab in labels)
     for k, (lab, items) in enumerate(((labels[0], body.get("situation", [])), (labels[1], body.get("approach", [])))):
@@ -4079,7 +4101,7 @@ def case(c, spec, slide, body, box):
             c.rect(cx + cw + gap / 2 - 0.09, top + hh / 2, 0.18, 0.3, fill=t["gray_light"], shape=MSO_SHAPE.CHEVRON)
     ix = x + 2 * (cw + gap)
     c.rect(ix, top, iw, hh, fill=t["primary"])
-    c.text(ix + 0.3, top + 0.22, iw - 0.6, 0.32, "Impact", size=S["header"] + 1, bold=True, color=t["white"])
+    c.text(ix + 0.3, top + 0.22, iw - 0.6, 0.32, L("Impact"), size=S["header"] + 1, bold=True, color=t["white"])
     imp = body.get("impact", [])
     step = (hh - 0.75) / max(1, len(imp))
     for i, it in enumerate(imp):
@@ -4147,7 +4169,7 @@ def equation_body(c, spec, body, box):
     ass = body.get("assumptions", [])
     if ass:
         ay = y + eh + 0.4
-        c.text(x, ay, w, 0.32, body.get("assumptions_header") or "Assumptions", size=S["header"] + 1, bold=True, color=t["title"])
+        c.text(x, ay, w, 0.32, body.get("assumptions_header") or L("Assumptions"), size=S["header"] + 1, bold=True, color=t["title"])
         c.line(x, ay + 0.4, x + w, ay + 0.4, color=t["primary"], weight=1.5)
         _bullets(c, ass, x, ay + 0.55, w, y + h - ay - 0.55,
                  size=fit_size(ass, w, y + h - ay - 0.55, S["body"] + 1, line_spacing=1.15))
@@ -4344,7 +4366,7 @@ def model_body(c, spec, body, box):
     # headers
     cx = x
     for name, f in cols:
-        c.text(cx + (pad if name == "Basis" else 0), y, tw * f - 0.08, head_h - 0.08, name, size=S["label"], bold=True, color=t["muted"], anchor="b",
+        c.text(cx + (pad if name == "Basis" else 0), y, tw * f - 0.08, head_h - 0.08, L(name), size=S["label"], bold=True, color=t["muted"], anchor="b",
                align="r" if name in ("Value", "Range") else "l")
         cx += tw * f
     c.text(tx2, y, tw2, head_h - 0.08, body.get("sensitivity_header") or body["result"]["label"], size=S["label"],
@@ -4497,10 +4519,42 @@ def layout_check(slide, page_no, body_font="Arial"):
     return out
 
 
+def _east_asian_fonts(prs, ea_font):
+    """Korean and other East Asian decks. python-pptx names only the Latin font of a run, so PowerPoint would draw
+    Hangul in whatever the reader's PC defaults to, break lines in the middle of a word, and space lines by that
+    font's own line height. Name the East Asian font on every run (the one measure.py measured with), keep words
+    whole, and pin every paragraph to an exact line pitch of 1.2 x its size, so the deck wraps and stacks the way it
+    was measured on any PC. Called only for decks with an `ea` font pair or East Asian text; English decks are untouched."""
+    A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+    face = ea_font or "Malgun Gothic"
+    for slide in prs.slides:
+        charts = [rel.target_part._element for rel in slide.part.rels.values()
+                  if rel.reltype.endswith("/chart") and hasattr(rel.target_part, "_element")]
+        for root in [slide._element] + charts:
+            for latin in list(root.iter(A + "latin")):
+                if latin.getparent().find(A + "ea") is None:
+                    ea = etree.Element(A + "ea")
+                    ea.set("typeface", face)
+                    latin.addnext(ea)
+        for p_el in slide._element.iter(A + "p"):
+            sizes = [int(r.get("sz")) / 100 for r in p_el.iter(A + "rPr") if r.get("sz")]
+            if not sizes:
+                continue
+            para = _Paragraph(p_el, None)
+            mult = para.line_spacing if isinstance(para.line_spacing, float) else 1.0
+            if para.line_spacing is None or isinstance(para.line_spacing, float):
+                para.line_spacing = Pt(round(max(sizes) * measure.LINE * mult, 1))
+            if measure.has_ea("".join(t.text or "" for t in p_el.iter(A + "t"))):
+                p_el.get_or_add_pPr().set("eaLnBrk", "0")
+
+
 def render(spec_dict, out_path, theme=None, font_pair=None):
     spec = Spec(spec_dict)
     tok = tokens.resolve(theme or spec.meta.get("theme"), font_pair or spec.meta.get("font_pair"))
     FONTS.update(body=tok["font_body"], title=tok["font_title"])
+    ea_deck = bool(tok.get("font_ea")) or measure.has_ea(json.dumps(spec_dict, ensure_ascii=False))
+    measure.set_ea(tok.get("font_ea"), fixed_pitch=ea_deck)
+    LANG["code"] = spec.meta.get("language") or "en-US"
     prs = Presentation()
     prs.slide_width = Inches(G["slide_w"])
     prs.slide_height = Inches(G["slide_h"])
@@ -4534,5 +4588,7 @@ def render(spec_dict, out_path, theme=None, font_pair=None):
         own = [re.sub(r"^slide [^:]+: ", "", w_) for w_ in SIDEBAR_WARN]
         warnings += layout_check(slide, i, tok["font_body"]) + [f"p{i} (slide {sl['id']}): {w_}" for w_ in own]
         SIDEBAR_WARN.clear()
+    if ea_deck:
+        _east_asian_fonts(prs, tok.get("font_ea"))
     prs.save(out_path)
     return {"path": out_path, "slides": len(spec_dict["slides"]), "theme": tok["theme"], "font_pair": tok["font_pair"], "warnings": warnings}

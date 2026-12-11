@@ -167,6 +167,15 @@ The layout rules stay the same; only the colors and fonts change. The design is 
 
 ---
 
+## Korean decks
+
+Set `"language": "ko-KR"` and `"font_pair": "malgun"` (or `"pretendard"`) in the spec's `meta`. The renderer then measures
+Hangul with a Korean font (a Latin font file has no Hangul, so widths came out about 17% short), names the East Asian
+font on every run, keeps Korean words whole at line ends, pins the line pitch so the deck looks the same whichever
+Korean font the reader's PC has, and writes its own labels in Korean.
+
+---
+
 ## Checked before you see it
 
 Every deck is a JSON storyline spec that a checker tests before anything is rendered. It fails the deck on things a reviewer would send back:

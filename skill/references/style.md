@@ -59,5 +59,7 @@ Vary them across the deck; see `archetypes.md`. Do not label a conclusion "So wh
 
 Fonts default to Georgia (titles) + Arial (body), installed everywhere. Others: `aptos-serif-aptos` (Microsoft 365 only), `arial`, `calibri`, `aptos`.
 
+**Korean decks:** set `meta.language` to `ko-KR` (the renderer then writes its own labels, such as the executive summary title, table heads and the source line, in Korean) and `meta.font_pair` to `malgun` (Malgun Gothic, on every Windows PC; the safe choice) or `pretendard` (free font, only when the readers have it installed). Both name the East Asian font on every run and keep Korean words whole at line ends, so the deck wraps the way it was measured. With a Latin pair, Korean text is still measured correctly and drawn in Malgun Gothic.
+
 ## Stickers and placeholders
 Any slide with a placeholder carries `ILLUSTRATIVE — DATA NEEDED`. A placeholder's `label` says what data is needed; the reader sees it as "Data needed: …".
