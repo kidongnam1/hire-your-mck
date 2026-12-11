@@ -19,6 +19,8 @@ LINE = 1.2  # PowerPoint line pitch for single spacing, as a multiple of the fon
 _DIRS = ["/System/Library/Fonts/Supplemental", "/System/Library/Fonts", "/Library/Fonts",
          os.path.expanduser("~/Library/Fonts"), "/usr/share/fonts", "/usr/local/share/fonts",
          os.path.expanduser("~/.fonts"), "C:/Windows/Fonts",
+         # fonts a Windows user installs "for me only" (Pretendard usually lands here)
+         os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Windows", "Fonts"),
          # Office for Mac keeps Calibri and Aptos inside the app bundles
          "/Applications/Microsoft PowerPoint.app/Contents/Resources/DFonts",
          "/Applications/Microsoft Word.app/Contents/Resources/DFonts"]
@@ -35,7 +37,40 @@ _FILES = {
               ["Aptos-Bold.ttf", "Aptos Bold.ttf", "aptos-bold.ttf", "LiberationSans-Bold.ttf"]),
     "aptos serif": (["Aptos Serif.ttf", "AptosSerif.ttf", "Georgia.ttf", "Gelasio-Regular.ttf"],
                     ["Aptos Serif Bold.ttf", "AptosSerif-Bold.ttf", "Georgia Bold.ttf", "Gelasio-Bold.ttf"]),
+    # Korean (and other East Asian) text. Hangul is close to one em wide in all of these, so the stand-ins are near exact.
+    "pretendard": (["Pretendard-Regular.otf", "Pretendard-Regular.ttf", "malgun.ttf", "AppleSDGothicNeo.ttc",
+                    "NotoSansCJK-Regular.ttc", "NotoSansKR-Regular.otf", "NanumGothic.ttf"],
+                   ["Pretendard-Bold.otf", "Pretendard-Bold.ttf", "malgunbd.ttf", "AppleSDGothicNeo.ttc",
+                    "NotoSansCJK-Bold.ttc", "NotoSansKR-Bold.otf", "NanumGothicBold.ttf"]),
+    "malgun gothic": (["malgun.ttf", "AppleSDGothicNeo.ttc", "NotoSansCJK-Regular.ttc", "NotoSansKR-Regular.otf",
+                       "NanumGothic.ttf", "Pretendard-Regular.otf"],
+                      ["malgunbd.ttf", "AppleSDGothicNeo.ttc", "NotoSansCJK-Bold.ttc", "NotoSansKR-Bold.otf",
+                       "NanumGothicBold.ttf", "Pretendard-Bold.otf"]),
 }
+_EA_FAMILIES = {"pretendard", "malgun gothic"}
+_EA = {"family": "malgun gothic", "fixed_pitch": False}  # set per deck by set_ea()
+
+
+def set_ea(family=None, fixed_pitch=False):
+    """Name the East Asian font of the deck (the font pair's `ea`). Hangul in a Latin-font run is measured with it.
+    fixed_pitch: the deck's line pitch is pinned to 1.2 x size (the renderer writes exact line spacing), because
+    Korean fonts differ widely in their own line height (Pretendard 1.19, Malgun Gothic 1.33, Noto Sans CJK 1.45) and
+    the reader's PC decides which one is drawn."""
+    fam = (family or "malgun gothic").lower()
+    _EA["family"] = fam if fam in _EA_FAMILIES else "malgun gothic"
+    _EA["fixed_pitch"] = bool(fixed_pitch)
+    line_pitch.cache_clear()
+
+
+def _is_ea(ch):
+    """Hangul, kana, CJK ideographs and full-width forms: characters a Latin font has no glyph for."""
+    o = ord(ch)
+    return (0x1100 <= o <= 0x11FF or 0x2E80 <= o <= 0x9FFF or 0xAC00 <= o <= 0xD7A3
+            or 0xF900 <= o <= 0xFAFF or 0xFF00 <= o <= 0xFFEF)
+
+
+def has_ea(text):
+    return any(_is_ea(ch) for ch in text or "")
 
 
 @functools.lru_cache(maxsize=None)
@@ -65,10 +100,30 @@ def _font(family, bold):
 
 
 def width_pt(text, family, size, bold=False):
-    """Width of a run in points."""
+    """Width of a run in points. East Asian characters in a Latin-font run are measured with the deck's East Asian
+    font, as PowerPoint draws them: a Latin font file has no Hangul, and its missing-glyph box is about 17% narrower."""
+    fam = (family or "arial").lower()
+    if fam not in _EA_FAMILIES and has_ea(text):
+        total, seg, seg_ea = 0.0, "", None
+        for ch in text + "\0":
+            ea = _is_ea(ch) if ch != "\0" else None
+            if ea != seg_ea and seg:
+                total += _ea_width(seg, size, bold) if seg_ea else width_pt(seg, family, size, bold)
+                seg = ""
+            seg, seg_ea = seg + (ch if ch != "\0" else ""), ea
+        return total
+    if fam in _EA_FAMILIES and _font(fam, bold) is None:
+        return _ea_width(text, size, bold)
     f = _font(family, bold)
     if f is None:
         return len(text) * size * (0.52 if bold else 0.48) * (1.08 if (family or "").lower() == "georgia" else 1.0)
+    return f.getlength(text) * size / 200.0
+
+
+def _ea_width(text, size, bold):
+    f = _font(_EA["family"], bold)
+    if f is None:  # no Korean font file on this machine: one em per East Asian character, never an underestimate
+        return sum(size * (1.0 if _is_ea(ch) else 0.55) for ch in text)
     return f.getlength(text) * size / 200.0
 
 
@@ -104,6 +159,8 @@ def wrap(runs, width_in):
 def line_pitch(family, bold=False):
     """Single-spaced line pitch as a multiple of the size: 1.2, or the font's own ascent + descent when taller
     (Calibri and Aptos run about 1.22)."""
+    if _EA["fixed_pitch"]:
+        return LINE
     f = _font(family, bold)
     if f is None:
         return LINE

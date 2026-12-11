@@ -120,7 +120,10 @@
           "format": "date"
         },
         "language": {
-          "const": "en-US"
+          "enum": [
+            "en-US",
+            "ko-KR"
+          ]
         },
         "confidentiality": {
           "type": "string"
@@ -144,7 +147,9 @@
             "aptos-serif-aptos",
             "arial",
             "calibri",
-            "aptos"
+            "aptos",
+            "pretendard",
+            "malgun"
           ],
           "description": "Overrides the theme's font pair. Omit to use the theme default (D10)."
         },
